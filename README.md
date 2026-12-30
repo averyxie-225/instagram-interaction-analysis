@@ -2,11 +2,17 @@
 
 **One conversation accounted for 63% of my Instagram message records.** I only saw how much it mattered after combining four JSON files into a single thread.
 
-I started this UC Berkeley STAT 133 project with a question about Story likes. How often did I like a Story after seeing it? All 49 links in the viewing file pointed to Reels, so dividing likes by views would have given me a misleading rate. I kept the 1,155 Story likes as a record of activity and turned to the inbox to study two-way communication.
+## How the project developed
+
+**1. [Explore Story likes](early-analysis/README.md)** · In my original UC Berkeley STAT 133 slides, I looked at when I liked Stories, which accounts I returned to, and how often likes overlapped with class. One account received 24 of my 34 likes in June 2025. Was I seeing more of that account’s Stories, or liking a greater share of the ones I saw?
+
+![One account’s monthly share of Story likes, peaking at 70.6% in June 2025.](early-analysis/figures/monthly.png)
+
+**2. [Check the viewing history](instagram_analysis.qmd)** · To answer that question, I needed to match likes to views. All 49 links in the viewing file pointed to Reels, so dividing likes by views would have given me a misleading rate. I kept the 1,155 Story likes as a record of activity and turned to the inbox to study two-way communication.
 
 ## From files to conversations
 
-I used R, jsonlite, tidyverse and lubridate to inspect nested records, check timestamps and group message files by conversation. I verified that all 48,441 records survived the aggregation.
+**3. Study two-way interactions** · I used R, jsonlite, tidyverse and lubridate to inspect nested records, check timestamps and group message files by conversation. I verified that all 48,441 records survived the aggregation.
 
 | Inbox measure | Count |
 | --- | ---: |
