@@ -12,7 +12,7 @@ format:
     code-summary: "Show R code"
     theme: default
 execute:
-  warning: false
+  warning: true
   message: false
 ---
 
@@ -28,7 +28,9 @@ details {font-size:.9em}
 </style>
 
 ::: {.summary}
-**One conversation accounted for 30,513 of my 48,441 Instagram message records (63%).** I found this after combining four separate files into one conversation. I also checked whether my export could tell me how often I liked a Story after seeing it. All 49 viewing links led to Reels, so I couldn’t calculate that rate.
+**Five of 188 conversations accounted for 81.4% of my Instagram inbox.** Even after setting aside the largest thread, just 17 conversations accounted for 80.8% of the remaining records.
+
+My share of two-person records was 49.4%, and I started 40.8% of exchanges after an eight-hour break. Accounting for travel moved my peak Story-like hour from 1 p.m. Pacific to 3 p.m. local time. All results describe one private export.
 :::
 
 # Introduction
@@ -712,10 +714,670 @@ statistics may be heavily influenced by one conversation.
 Further analysis will investigate how communication
 volume is distributed across the remaining conversations.
 
-# What I plan to investigate next
+# How concentrated is my messaging?
 
-**How much does one conversation change the picture?** I’ll rank conversations by message count and plot the cumulative share of messages. I’ll count how many conversations make up 80% of the total, then repeat the calculation without the largest thread. That comparison will tell me whether the remaining activity is spread across my inbox or concentrated in a few conversations.
+## Conversation Rankings
 
-**Who starts an exchange, and who keeps it going?** For one-to-one conversations, I’ll compare my share of messages with how often I restart a conversation after eight hours of silence. I’ll check whether a shorter or longer cutoff changes the pattern and look at how response times vary by month.
+```{r}
+#| label: conversation-rankings
+#| output: false
 
-**Do the same accounts appear across different kinds of interaction?** I’ll compare repeat Story and post likes over a shared time window, adjusting timestamps to local time where possible. I’ll keep messaging separate unless I can verify that a thread and an account belong together. If enough accounts have comparable records, I’d like to explore clustering by frequency and reciprocity. Those groups would describe activity patterns, with no assumptions about how close I am to anyone.
+conversation_ranked <- conversation_summary |>
+  arrange(desc(total_messages)) |>
+  mutate(
+    rank = row_number(),
+    percentage = total_messages / sum(total_messages) * 100,
+    cumulative_percentage = cumsum(percentage)
+  )
+
+# Identify the minimum number of conversations
+# accounting for at least 80% of messages
+
+conversation_ranked |>
+  filter(cumulative_percentage >= 80) |>
+  slice_head(n = 1) |>
+  select(-conversation_id)
+```
+
+### Findings
+
+The distribution of messaging activity was highly concentrated.
+Five conversations, representing approximately 2.66% of all
+conversation threads, accounted for 81.4% of recorded messages.
+
+The most active conversation alone accounted for 63.0% of
+all messages, suggesting that aggregate communication metrics
+may be disproportionately influenced by a single conversation.
+
+Message frequency reflects communication volume and should
+not be interpreted as a direct measure of relationship closeness.
+
+## Sensitivity Analysis
+
+### Motivation
+
+The most active conversation accounted for approximately
+63% of all recorded messages. I therefore investigated whether
+the observed concentration of messaging activity was primarily
+driven by this single conversation.
+
+To evaluate the robustness of the original finding, I excluded
+the largest conversation and recalculated the distribution of
+messaging activity.
+
+### Recalculating Communication Concentration
+
+```{r}
+#| label: sensitivity-analysis
+
+# Exclude the largest conversation and recalculate percentages
+
+conversation_without_top1 <- conversation_ranked |>
+  filter(rank != 1) |>
+  mutate(
+    new_rank = row_number(),
+    new_percentage = total_messages / sum(total_messages) * 100,
+    new_cumulative_percentage = cumsum(new_percentage)
+  )
+```
+
+### Identifying the Revised 80% Threshold
+
+```{r}
+#| label: revised-concentration-threshold
+#| output: false
+
+conversation_without_top1 |>
+  filter(new_cumulative_percentage >= 80) |>
+  slice_head(n = 1) |>
+  select(new_rank, new_percentage, new_cumulative_percentage)
+```
+
+### Comparing Results
+
+| Metric | Original Dataset | Excluding Largest Conversation |
+|---|---:|---:|
+| Total conversations | 188 | 187 |
+| Total messages | 48,441 | 17,928 |
+| Largest conversation share | 63.0% | 23.17% |
+| Conversations reaching 80% | 5 | 17 |
+| Percentage of conversations reaching 80% | 2.66% | 9.09% |
+
+### Interpretation
+
+After excluding the largest conversation, the number of
+conversations required to account for 80% of messaging
+activity increased from 5 to 17.
+
+Although the largest conversation substantially influenced
+the original distribution, messaging activity remained
+concentrated among a relatively small proportion of conversations.
+
+Approximately 9.09% of the remaining conversations accounted
+for at least 80% of the remaining message records.
+
+This suggests that communication concentration persists
+even after removing the most active conversation.
+
+## Visualizing Communication Concentration
+
+To visualize the effect of excluding the largest conversation,
+I compared the cumulative distribution of messages across
+both scenarios.
+
+```{r}
+#| label: prepare-concentration-curves
+#| output: false
+
+# Prepare the original distribution
+original_curve <- conversation_ranked |>
+  select(rank, cumulative_percentage) |>
+  mutate(scenario = "All conversations")
+
+# Prepare the adjusted distribution
+adjusted_curve <- conversation_without_top1 |>
+  select(
+    rank = new_rank,
+    cumulative_percentage = new_cumulative_percentage
+  ) |>
+  mutate(scenario = "Excluding largest conversation")
+
+# Combine both datasets
+curve_data <- bind_rows(original_curve, adjusted_curve)
+
+# Identify the first conversation rank reaching 80%
+threshold_points <- curve_data |>
+  group_by(scenario) |>
+  filter(cumulative_percentage >= 80) |>
+  slice_head(n = 1) |>
+  ungroup()
+
+threshold_points
+```
+
+```{r}
+#| label: plot-communication-concentration
+#| fig-width: 10
+#| fig-height: 6
+#| fig-align: center
+
+ggplot(curve_data,
+       aes(x = rank,
+           y = cumulative_percentage,
+           color = scenario)) +
+
+  # Add the 80% reference line
+  geom_hline(
+    yintercept = 80,
+    linetype = "dashed",
+    color = "grey50"
+  ) +
+
+  # Draw the cumulative curves
+  geom_line(linewidth = 1.2) +
+
+  # Highlight threshold points
+  geom_point(
+    data = threshold_points,
+    size = 4,
+    show.legend = FALSE
+  ) +
+
+  # Label threshold points
+  geom_text(
+    data = threshold_points,
+    aes(label = paste(rank, "conversations")),
+    nudge_y = 5,
+    fontface = "bold",
+    size = 3.8,
+    show.legend = FALSE
+  ) +
+
+  # Customize colors
+  scale_color_manual(
+    values = c(
+      "All conversations" = "#D95F8D",
+      "Excluding largest conversation" = "#7561BD"
+    )
+  ) +
+
+  # Customize axis intervals
+  scale_x_continuous(
+    breaks = seq(0, 40, 5)
+  ) +
+
+  scale_y_continuous(
+    breaks = seq(0, 100, 10),
+    labels = scales::label_percent(scale = 1)
+  ) +
+
+  # Add titles and axis labels
+  labs(
+    title = "How concentrated is my Instagram communication?",
+    subtitle = "Five conversations reach 80%. Without the largest, it takes 17.",
+    x = "Number of top conversations",
+    y = "Cumulative share of messages",
+    color = NULL,
+    caption = "Source: Personal Instagram data export | First 40 conversations shown"
+  ) +
+
+  # Customize appearance
+  theme_minimal() +
+
+  theme(
+    legend.position = "bottom",
+    plot.title = element_text(
+      face = "bold",
+      size = 16
+    ),
+    plot.subtitle = element_text(
+      size = 12,
+      color = "grey40"
+    ),
+    axis.title = element_text(size = 11),
+    panel.grid.minor = element_blank(),
+    plot.caption = element_text(color = "grey50")
+  ) +
+
+  # Zoom into the first 40 conversations
+  coord_cartesian(
+    xlim = c(0, 40),
+    ylim = c(0, 100)
+  )
+```
+
+### Interpretation
+
+The original cumulative distribution rises sharply, with only
+five conversations accounting for more than 80% of all recorded
+messages.
+
+After excluding the largest conversation, 17 conversations
+were required to reach the same threshold.
+
+Although removing the dominant conversation reduced the
+concentration of messaging activity, communication remained
+concentrated within a relatively small proportion of conversations.
+
+
+# Local time and travel
+
+I used the destination's local midnight as the start of each trip. I interpreted May 15, 2025 as the China arrival and used mainland Spain's clock. My first known location was China in April 2024. The last California interval runs through the end of this export.
+
+Earlier messages and post likes retain their UTC timestamps. I exclude them from local-hour analysis because I have no itinerary before April 2024. The table represents estimated boundaries. Flight times and days in transit remain uncertain.
+
+```{r}
+#| label: itinerary
+zones <- c(China="Asia/Shanghai", Italy="Europe/Rome",
+           California="America/Los_Angeles", UK="Europe/London",
+           Spain="Europe/Madrid", Korea="Asia/Seoul")
+travel <- tribble(
+  ~arrival, ~place,
+  "2024-04-01","China",
+  "2024-07-01","Italy",
+  "2024-07-14","China",
+  "2024-08-18","California",
+  "2024-12-24","UK",
+  "2024-12-31","Spain",
+  "2025-01-04","UK",
+  "2025-01-05","California",
+  "2025-03-22","China",
+  "2025-04-01","California",
+  "2025-05-15","China",
+  "2025-08-25","California",
+  "2025-11-01","China",
+  "2025-11-11","California",
+  "2025-12-20","China",
+  "2026-01-19","California",
+  "2026-05-15","China",
+  "2026-06-11","Korea",
+  "2026-06-14","China",
+  "2026-08-25","California"
+) |>
+  mutate(zone = unname(zones[place]),
+         start = map2_dbl(arrival, zone, ~ as.numeric(ymd(.x, tz=.y))))
+stopifnot(all(diff(travel$start)>0))
+# A POSIXct column has a single display zone. Format each local clock separately.
+local_clock <- function(seconds, shift_hours=0) {
+  starts <- travel$start
+  starts[-1] <- starts[-1] + 3600 * shift_hours
+  i <- findInterval(seconds, starts)
+  utc <- as_datetime(seconds, tz="UTC")
+  tzid <- c(NA_character_,travel$zone)[i+1]
+  wall <- rep(NA_character_, length(i))
+  for (z in unique(na.omit(tzid))) {
+    j <- which(tzid==z)
+    wall[j] <- format(utc[j], tz=z, format="%Y-%m-%d %H:%M:%S")
+  }
+  tibble(utc, tzid, wall, local_date=as.Date(substr(wall,1,10)),
+         local_hour=as.integer(substr(wall,12,13)))
+}
+stopifnot(all(local_clock(travel$start)$tzid==travel$zone),
+          all(local_clock(travel$start)$local_hour==0))
+tab(travel |> transmute(Arrival=arrival, Destination=place, Zone=zone))
+```
+
+# Messaging over time and one-to-one interactions
+
+## Preparing message records
+
+I inferred my sender label from the single participant listed in every thread. I combined split files before sorting records and kept the original millisecond timestamps for elapsed time. Direction and interval calculations use sender labels and timestamps only. Reactions, shares, calls and system-generated entries can appear in the export, so a record is not necessarily a typed message.
+
+```{r}
+#| label: message-records
+parts <- map(message_files, function(path) {
+  x <- fromJSON(path)
+  list(people=x$participants$name,
+       rows=select(x$messages, sender_name, timestamp_ms))
+})
+me <- reduce(map(parts,"people"),base::intersect)
+stopifnot(length(me)==1, !is.na(me))
+records <- map2_dfr(parts,seq_along(parts),function(part,i) {
+  part$rows |>
+    transmute(thread=match(chat_inventory$conversation_id[i],
+                            conversation_summary$conversation_id),
+              kind=chat_inventory$chat_type[i], ms=timestamp_ms,
+              mine=sender_name==me,
+              known=sender_name %in% part$people)
+})
+records <- bind_cols(records,local_clock(records$ms/1000)) |>
+  arrange(thread,ms)
+stopifnot(nrow(records)==sum(message_counts), !anyNA(records$ms),
+          !anyNA(records$thread), !anyNA(records$mine),
+          all(tabulate(records$thread)==conversation_summary$total_messages))
+dm <- filter(records,kind=="Individual")
+stopifnot(all(dm$known))
+rm(parts, sample_chat)
+tab(records |> group_by(kind) |>
+    summarise(Threads=n_distinct(thread), Records=n(),
+              Earliest=as.Date(min(utc)), Latest=as.Date(max(utc)),
+              `With local time`=sum(!is.na(local_hour)),.groups="drop"))
+```
+
+## Communication patterns over time
+
+This section includes group and individual threads. I used UTC for full-history months so that all years use the same calendar. Empty months mean zero records in this export. The first and last months may be incomplete. I tracked the largest thread over the entire period so its contribution is comparable from month to month.
+
+```{r}
+#| label: monthly-activity
+largest <- which.max(conversation_summary$total_messages)
+monthly <- records |>
+  mutate(month=as.Date(floor_date(utc,"month"))) |>
+  group_by(month) |>
+  summarise(total=n(), other=sum(thread!=largest),active=n_distinct(thread),
+            top_share=max(table(thread))/n(),.groups="drop") |>
+  complete(month=seq(min(month),max(month),by="month"),
+           fill=list(total=0L,other=0L,active=0L))
+peak <- slice_max(monthly,total,n=1,with_ties=FALSE)
+monthly |> pivot_longer(c(total,other)) |>
+  ggplot(aes(month,value,color=name)) +
+  geom_line(linewidth=.9) +
+  scale_color_manual(values=c(total="#67469F",other="#00837A"),
+    breaks=c("total","other"),labels=c("All threads","Without largest thread")) +
+  scale_y_continuous(labels=scales::comma) +
+  labs(title="How much activity remains without the largest thread?",
+       x=NULL,y="Monthly records",color=NULL)
+```
+
+The busiest observed month was **`r format(peak$month,"%B %Y")`**. It contained `r prettyNum(peak$total,big.mark=",")` records across `r peak$active` threads. Removing the largest all-time thread leaves `r peak$other` records that month.
+
+```{r}
+#| label: monthly-concentration
+monthly |> filter(total>=50) |>
+  ggplot(aes(month,top_share)) + geom_point(color="#71489D",size=2.4) +
+  scale_y_continuous(labels=scales::percent,limits=c(0,1)) +
+  labs(title="How dominant was each month's busiest thread?",
+       subtitle="Each dot represents a month with at least 50 inbox records.",
+       x=NULL,y="Largest monthly share")
+```
+
+## Conversation starts and response intervals
+
+I split each two-person thread into sessions after at least eight hours of silence. The first record after a gap identifies the starter. I excluded each thread's first observed session from starter rates because its earlier history may be missing. I also tried four and twelve hours to check sensitivity.
+
+```{r}
+#| label: session-definition
+transitions <- dm |> group_by(thread) |> arrange(ms,.by_group=TRUE) |>
+  mutate(gap=(ms-lag(ms))/60000, switch=mine!=lag(mine),
+         tied=ms==lag(ms,default=-Inf) | ms==lead(ms,default=Inf)) |>
+  ungroup()
+sessions <- function(hours) {
+  transitions |> group_by(thread) |>
+    mutate(start=!is.na(gap) & gap>=hours*60,
+           session=cumsum(start), restart=start & !tied,
+           reply=coalesce(switch & gap>0 & !start & !tied &
+                          !lag(tied),FALSE)) |> ungroup()
+}
+sensitivity <- map_dfr(c(4,8,12),function(h) {
+  sessions(h) |> summarise(Hours=h,Starts=sum(restart),
+    `Started by me`=pct(mean(mine[restart])),
+    `Sender changes`=sum(reply),
+    `Median gap (minutes)`=round(median(gap[reply]),2))
+})
+tab(sensitivity)
+events <- sessions(8)
+```
+
+The eight-hour rule yields **`r sensitivity$Starts[2]` observed restarts**, of which **`r sensitivity[[3]][2]`** began with my account. A different cutoff can split the same exchange differently.
+
+I measured the interval from the last record by one sender to the next by the other within a session. Multiple messages in a row count as one turn for this calculation. I excluded tied timestamps at either end. These intervals cannot measure when someone read a message.
+
+```{r}
+#| label: reply-distribution
+reply_summary <- events |> filter(reply) |>
+  group_by(Responder=if_else(mine,"Me","Other participant")) |>
+  summarise(Changes=n(), `25th percentile (s)`=round(quantile(gap*60,.25),1),
+            `Median (s)`=round(median(gap*60),1),
+            `75th percentile (s)`=round(quantile(gap*60,.75),1),.groups="drop")
+tab(reply_summary)
+```
+
+## Messaging reciprocity
+
+I compared record counts in both directions. A 50% outgoing share means equal volume. I used at least 20 records to avoid treating very short exchanges as stable patterns. Each dot below represents one thread, giving quieter conversations equal visual weight.
+
+```{r}
+#| label: reciprocity
+by_thread <- events |> group_by(thread) |>
+  summarise(volume=n(),sent=sum(mine),received=sum(!mine),
+    outgoing=mean(mine),restarts=sum(restart),my_starts=sum(restart & mine),
+    start_share=if_else(restarts>0,my_starts/restarts,NA_real_),
+    .groups="drop")
+eligible <- filter(by_thread,volume>=20)
+stopifnot(sum(by_thread$sent+by_thread$received)==nrow(dm))
+ggplot(eligible,aes(volume,outgoing)) +
+  geom_hline(yintercept=.5,linetype=2,color="grey55") +
+  geom_point(size=2.7,color="#7046A3",alpha=.7) +
+  scale_x_log10(labels=scales::comma) +
+  scale_y_continuous(labels=scales::percent,limits=c(0,1)) +
+  labs(title="Who contributes more records in each thread?",
+       x="Records per thread (log scale)",y="My share")
+```
+
+Of `r nrow(by_thread)` two-person threads, **`r nrow(eligible)`** had at least 20 records. In `r sum(between(eligible$outgoing,.4,.6))` of those, my share was between 40% and 60%. Across all two-person records, my share was `r pct(mean(dm$mine))`. The median thread in the 20+ subset had an outgoing share of `r pct(median(eligible$outgoing))`. Neither measure establishes emotional closeness.
+
+## Did the largest conversation change the result?
+
+A thread with 30,513 records can dominate a pooled estimate. I repeated the eight-hour analysis without that thread. This comparison uses two-person conversations only.
+
+```{r}
+#| label: direction-robustness
+compare_threads <- function(x,label) {
+  x |> summarise(Sample=label,Records=n(),Outgoing=pct(mean(mine)),
+       `My start share`=pct(mean(mine[restart])),
+       `My median gap (s)`=round(median(gap[mine & reply])*60,1),
+       `Others' median gap (s)`=round(median(gap[!mine & reply])*60,1))
+}
+comparison <- bind_rows(compare_threads(events,"All pairs"),
+    compare_threads(filter(events,thread!=largest),"Without largest"))
+tab(comparison)
+```
+
+My share of restarts changed from `r comparison[[4]][1]` to `r comparison[[4]][2]` when I excluded the largest thread. These percentages weight every restart equally, so frequently active threads still carry more weight.
+
+## Who returned after a break?
+
+I defined a return as a new record after at least 90 days of silence in the same two-person thread. I counted each thread once per month. A first appearance means the earliest record available in this export.
+
+```{r}
+#| label: returning-threads
+returns <- transitions |>
+  mutate(month=as.Date(floor_date(utc,"month"))) |>
+  group_by(thread,month) |>
+  summarise(status=case_when(any(is.na(gap)) ~ "First observed",
+      any(gap>=90*1440,na.rm=TRUE) ~ "Back after 90+ days",
+      TRUE ~ "Continuing"),.groups="drop")
+ggplot(returns,aes(month,fill=status)) + geom_bar(width=26) +
+  scale_fill_manual(values=c("Back after 90+ days"="#B73869",
+     "First observed"="#6E57A0","Continuing"="#23877D")) +
+  labs(title="Which conversations were active each month?",
+     x=NULL,y="Two-person threads",fill=NULL)
+```
+
+Across the full history, **`r n_distinct(returns$thread[returns$status=="Back after 90+ days"])` threads** resumed after at least 90 days without a recorded message. A gap on Instagram may include conversations on other platforms.
+
+# Story and post engagement
+
+## Local hours and travel uncertainty
+
+I extracted each account handle from the nested Owner field. For Story likes, I checked that this matched the handle in the Story URL. I used the same travel calendar for likes and direct messages. Hours reflect my estimated location, even when another person sent the message.
+
+```{r}
+#| label: engagement-events
+posts <- fromJSON("data/your_instagram_activity/likes/liked_posts.json")
+owner <- function(fields) {
+  detail <- fields$dict[[which(fields$title=="Owner")]]$dict[[1]]
+  tolower(detail$value[which(detail$label=="Username")])
+}
+like_rows <- function(x,channel) {
+  stopifnot(!anyDuplicated(x$fbid))
+  bind_cols(tibble(channel=channel,account=map_chr(x$label_values,owner),
+                   seconds=x$timestamp),local_clock(x$timestamp))
+}
+story <- like_rows(likes,"Story")
+post <- like_rows(posts,"Post")
+engagement <- bind_rows(story,post)
+stopifnot(identical(story$account,tolower(str_match(
+  story_likes$url,"/stories/([^/]+)/")[,2])), !anyNA(engagement$account))
+tab(engagement |> group_by(channel) |>
+  summarise(Likes=n(),Accounts=n_distinct(account),
+            First=as.Date(min(utc)),Last=as.Date(max(utc)),
+            `With local time`=sum(!is.na(local_hour)),.groups="drop"))
+```
+
+```{r}
+#| label: local-time-chart
+#| fig-height: 5
+hourly <- bind_rows(
+  engagement |> select(channel,local_hour),
+  dm |> filter(mine) |> transmute(channel="Outgoing DM",local_hour)
+) |> filter(!is.na(local_hour)) |>
+  count(channel,local_hour) |> complete(channel,local_hour=0:23,fill=list(n=0)) |>
+  group_by(channel) |> mutate(share=n/sum(n)) |> ungroup()
+ggplot(hourly,aes(local_hour,share)) +
+  geom_col(fill="#67469F",width=.82) +
+  facet_wrap(~channel,ncol=1) +
+  scale_x_continuous(breaks=seq(0,23,2)) +
+  scale_y_continuous(labels=scales::percent) +
+  labs(title="When did I send messages and like content?",
+       subtitle="Share within each activity since April 2024, using estimated local time",
+       x="Hour of day (24-hour clock)",y=NULL)
+```
+
+I shifted all travel boundaries twelve hours earlier and later, keeping the first coverage date fixed. I also dropped records within 24 hours of any move. The table lists every tied peak hour. These checks show how much the choice of arrival time matters.
+
+```{r}
+#| label: travel-sensitivity
+near_move <- function(sec) {
+  Reduce(`|`, lapply(travel$start[-1],function(t) abs(sec-t)<=86400))
+}
+peak_hour <- function(h) {
+  counts <- tabulate(h+1L,nbins=24)
+  paste(sprintf("%02d:00",which(counts==max(counts))-1),collapse=", ")
+}
+pacific <- hour(with_tz(story$utc,"America/Los_Angeles"))
+away <- !near_move(story$seconds)
+clocks <- list("Pacific throughout"=pacific,
+               "12 hours earlier"=local_clock(story$seconds,-12)$local_hour,
+               "Destination midnight"=story$local_hour,
+               "12 hours later"=local_clock(story$seconds,12)$local_hour,
+               "Away from travel days"=story$local_hour[away])
+tab(tibble(Clock=names(clocks),Likes=lengths(clocks),
+           `Peak hour`=map_chr(clocks,peak_hour)))
+```
+
+The Pacific reference peak was **`r peak_hour(pacific)`**. With travel adjustment it was **`r peak_hour(story$local_hour)`**. The correction moved `r pct(mean(story$local_hour!=pacific))` of likes to a different clock hour and `r sum(story$local_date!=as.Date(story$utc,tz="America/Los_Angeles"))` to a different calendar date. The adjusted peak remained at 15:00 under both shifts and after excluding the 19 likes near moves. I cannot infer screen time from these events.
+
+## Which accounts drew repeat engagement?
+
+I compared the same complete calendar months for Stories and posts, from May 2024 through September 2026. A month without a like is a month with no recorded action. It gives no evidence about what was available to view.
+
+```{r}
+#| label: shared-period
+common <- function(d) !is.na(d) & d>=as.Date("2024-05-01") & d<as.Date("2026-10-01")
+joint <- engagement |> filter(common(local_date)) |>
+  mutate(month=floor_date(local_date,"month"))
+activity <- joint |> group_by(channel,account) |>
+  summarise(likes=n(),months=n_distinct(month),.groups="drop")
+tab(activity |> group_by(channel) |>
+  summarise(Accounts=n(),Likes=sum(likes),`One like`=sum(likes==1),
+    `6+ active months`=sum(months>=6),
+    `Top five share`=pct(sum(head(sort(likes,decreasing=TRUE),5))/sum(likes)),
+    .groups="drop"))
+```
+
+```{r}
+#| label: monthly-story-patterns
+leading <- activity |> filter(channel=="Story") |> arrange(desc(likes)) |> head(5)
+month_seq <- seq(as.Date("2024-05-01"),as.Date("2026-09-01"),by="month")
+patterns <- joint |> filter(channel=="Story", account %in% leading$account) |>
+  count(account,month) |> complete(account,month=month_seq,fill=list(n=0)) |>
+  mutate(alias=paste("Account",match(account,leading$account)))
+ggplot(patterns,aes(month,fct_rev(alias),fill=n)) +
+  geom_tile(width=28,height=.87) +
+  scale_fill_gradient(low="#F0EDF6",high="#663092",trans="sqrt") +
+  scale_x_date(date_breaks="4 months",date_labels="%b %y") +
+  labs(title="When did I like Stories from my five most liked accounts?",
+       subtitle="Ranked over the comparison period. The lightest shade represents zero recorded likes.",
+       x=NULL,y=NULL,fill="Likes")
+```
+
+The leading Story account appeared in **`r leading$months[1]` of 29 months**. Ranking by total likes can favor a short burst of activity, so I also counted distinct months.
+
+# Social connections and cross-channel analysis
+
+## Follower snapshot
+
+I compared exact lowercase handles in the follower and following lists. The lists reflect the export snapshot. They cannot establish who followed whom on a past date.
+
+```{r}
+#| label: connection-snapshot
+base_dir <- "data/connections/followers_and_following"
+followers <- list.files(base_dir,pattern="^followers_[0-9]+[.]json$",full.names=TRUE) |>
+  map_dfr(~ fromJSON(.x) |> unnest(string_list_data) |> select(value)) |>
+  pull(value) |> tolower() |> unique()
+following <- fromJSON(file.path(base_dir,"following.json"))$relationships_following$title |>
+  tolower() |> unique()
+both <- base::intersect(followers,following)
+stopifnot(length(followers)>0,length(following)>0)
+tab(tibble(Connection=c("Mutual","I follow only","Follows me only"),
+           Accounts=c(length(both),length(setdiff(following,followers)),
+                      length(setdiff(followers,following)))))
+```
+
+Of the `r length(following)` accounts I followed, **`r length(both)` (`r pct(length(both)/length(following))`)** also appeared in my follower list.
+
+## Where did Story and post likes overlap?
+
+```{r}
+#| label: account-overlap
+account_summary <- activity |> select(channel,account,likes) |>
+  pivot_wider(names_from=channel,values_from=likes,values_fill=0) |>
+  mutate(connection=case_when(account %in% both ~ "Mutual",
+    account %in% followers ~ "Follows me only",
+    account %in% following ~ "I follow only",TRUE ~ "Neither list"),
+    channels=case_when(Story>0 & Post>0 ~ "Both",
+                       Story>0 ~ "Story only", TRUE ~ "Post only"))
+stopifnot(!anyDuplicated(account_summary$account),
+          sum(account_summary$Story+account_summary$Post)==nrow(joint))
+tab(account_summary |> group_by(connection) |>
+    summarise(Accounts=n(),`Story likes`=sum(Story),`Post likes`=sum(Post),
+              `Both activities`=sum(channels=="Both"),.groups="drop"))
+ggplot(account_summary,aes(x=channels)) +
+  geom_bar(fill="#087D79",width=.63) +
+  geom_text(stat="count",aes(label=after_stat(count)),vjust=-.45) +
+  scale_y_continuous(expand=expansion(mult=c(0,.14))) +
+  labs(title="Which accounts appeared in both kinds of likes?",
+       subtitle="Distinct handles from May 2024 through September 2026",
+       x=NULL,y="Accounts")
+```
+
+I liked both types of content from **`r sum(account_summary$channels=="Both")` accounts**, or `r pct(sum(account_summary$channels=="Both")/sum(account_summary$Story>0))` of the handles in my Story likes during this period. Changed usernames can split one account into multiple handles.
+
+## Can I link inbox threads to these accounts?
+
+The inbox supplies display names and folder identifiers. Likes supply handles. I checked how often a folder prefix matched exactly one observed handle, excluding duplicate prefixes and ambiguous punctuation variants. Folder names can change or lose punctuation, so this is a matching diagnostic only. I kept message totals separate from handle-level results. No message content was used to infer identity.
+
+```{r}
+#| label: identity-check
+keys <- unique(c(followers,following,account_summary$account))
+compact <- function(x) str_remove_all(x,"[._]")
+unique_keys <- tibble(handle=keys,key=compact(keys)) |>
+  group_by(key) |> filter(n()==1) |> pull(handle)
+check <- dm |> filter(common(local_date)) |> distinct(thread) |>
+  mutate(prefix=tolower(str_remove(conversation_summary$conversation_id[thread],
+                                   "_[0-9]+$"))) |>
+  add_count(prefix,name="copies") |>
+  mutate(candidate=copies==1 & prefix %in% unique_keys)
+tab(check |> summarise(`Active one-to-one threads`=n(),
+                       `Unique candidate matches`=sum(candidate),
+                       `Unresolved`=sum(!candidate)))
+```
+
+# Limitations and conclusions
+
+Five threads accounted for most of the inbox volume. Even without the largest, only 17 were needed to reach 80%. The one-to-one results show why I separate volume from initiation. Sending about half of all records can coexist with starting fewer than half of the observed sessions.
+
+I found 64 handles across both like channels, including 50 mutual connections at export. Only six of 139 active two-person threads in the comparison window had unique candidate matches to handles. That limited overlap makes a combined relationship ranking unreliable.
+
+My results apply to a single export. Deleted activity, missing view history, uncertain travel times and username changes limit interpretation. A recorded like measures an action. An absence of likes says little about exposure or interest. I would need verified account links before attributing messages and likes to the same person.

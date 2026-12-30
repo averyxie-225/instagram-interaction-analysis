@@ -1,34 +1,29 @@
 # Instagram Social Relationship Analysis
 
-**One conversation accounted for 63% of my Instagram message records.** I only saw how much it mattered after combining four JSON files into a single thread.
+**Five of 188 conversations accounted for 81.4% of my Instagram inbox.** Even after I removed the largest conversation, just 17 of the remaining 187 accounted for 80.8% of the remaining records.
+
+[Download the HTML report](https://github.com/averyxie-225/instagram-interaction-analysis/raw/refs/heads/main/index.html) · [Read the Quarto source](instagram_analysis.qmd) · [Explore the original STAT 133 slides](early-analysis/README.md)
+
+## Who restarted the conversation?
+
+In one-to-one chats, I sent **49.4%** of the records but started **40.8%** of exchanges after a break of at least eight hours. Counting messages and counting restarts gave me different answers about how often I took the initiative. I also tested four- and twelve-hour breaks and repeated the analysis without the largest thread.
+
+## What changed when I accounted for travel?
+
+My most frequent hour for liking Stories shifted from **1 p.m. Pacific** to **3 p.m. local time**. The local peak held when I shifted travel times by 12 hours in either direction and when I excluded likes near travel dates.
 
 ## How the project developed
 
-**1. [Explore Story likes](early-analysis/README.md)** · In my original UC Berkeley STAT 133 slides, I looked at when I liked Stories, which accounts I returned to, and how often likes overlapped with class. One account received 24 of my 34 likes in June 2025. Was I seeing more of that account’s Stories, or liking a greater share of the ones I saw?
+I started this UC Berkeley STAT 133 project by asking how often I liked a Story after seeing it. One account received 24 of my 34 Story likes in June 2025.
 
-![One account’s monthly share of Story likes, peaking at 70.6% in June 2025.](early-analysis/figures/monthly.png)
+![One account’s monthly share of Story likes peaked at 70.6% in June 2025.](early-analysis/figures/monthly.png)
 
-**2. [Check the viewing history](instagram_analysis.qmd)** · To answer that question, I needed to match likes to views. All 49 links in the viewing file pointed to Reels, so dividing likes by views would have given me a misleading rate. I kept the 1,155 Story likes as a record of activity and turned to the inbox to study two-way communication.
+All 49 links in the viewing file pointed to Reels, so I couldn’t calculate a Story like rate. I analyzed the 1,155 recorded Story likes as actions and turned to the inbox to study two-way communication.
 
-## From files to conversations
+Using R, jsonlite, tidyverse and lubridate, I grouped 191 JSON files into 188 conversations and verified that all 48,441 records were preserved. Four files belonged to the largest conversation alone, which contained 30,513 records.
 
-**3. Study two-way interactions** · I used R, jsonlite, tidyverse and lubridate to inspect nested records, check timestamps and group message files by conversation. I verified that all 48,441 records survived the aggregation.
+## What the data can tell us
 
-| Inbox measure | Count |
-| --- | ---: |
-| Message files | 191 |
-| Conversations | 188 |
-| Records in the largest conversation | 30,513 |
-| Records in the other 187 combined | 17,928 |
+From May 2024 through September 2026, I liked both Stories and posts from 64 accounts. Only six of 139 active one-to-one threads had a unique possible match to an account handle. I kept messaging and likes separate because those matches were unverified.
 
-## What I plan to investigate next
-
-I’ll measure how many conversations account for 80% of messages, then repeat the calculation with the largest thread removed. In one-to-one chats, I’ll compare my share of messages with how often I restart an exchange after a long pause.
-
-I also want to compare repeat engagement across Stories and posts. I’ll only connect these patterns to messages where I can verify the account match. If there’s enough comparable data, I’ll explore whether accounts cluster by interaction frequency and reciprocity.
-
-## Read the report
-
-[Download the self-contained HTML report](https://github.com/averyxie-225/instagram-interaction-analysis/raw/refs/heads/main/index.html) and open it in a browser to expand the R code, or [read the Quarto source](instagram_analysis.qmd) on GitHub.
-
-This portfolio edition stops at the first concentration finding. The raw export, message text and account identifiers stay private. The HTML works offline. Running the source requires the private export in `data/`.
+These results describe one personal export. The HTML report opens offline and includes expandable R code. Rendering the source requires the private export in `data/`. The raw export and message text are excluded from this repository.
