@@ -1,0 +1,721 @@
+---
+title: "Instagram Social Relationship Analysis"
+subtitle: "Exploring digital interaction patterns through personal data"
+author: "Avery Xie"
+format:
+  html:
+    embed-resources: true
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    code-fold: true
+    code-summary: "Show R code"
+    theme: default
+execute:
+  warning: false
+  message: false
+---
+
+<style>
+body {color:#203042}
+h1,h2,h3 {letter-spacing:-.025em}
+h1 {color:#253355}
+h2 {color:#564297}
+table {font-variant-numeric:tabular-nums}
+#quarto-document-content p {line-height:1.65}
+details {font-size:.9em}
+.summary {padding:1.3em 1.6em;border-left:4px solid #bd386c;background:#faf4f8;margin:1em 0 2em}
+</style>
+
+::: {.summary}
+**One conversation accounted for 30,513 of my 48,441 Instagram message records (63%).** I found this after combining four separate files into one conversation. I also checked whether my export could tell me how often I liked a Story after seeing it. All 49 viewing links led to Reels, so I couldn’t calculate that rate.
+:::
+
+# Introduction
+
+## Research Motivation
+
+Instagram captures a wide range of digital interactions, from
+liking Stories to exchanging private messages. I became interested
+in whether these interactions could reveal patterns in how my
+social circle evolves over time.
+
+This project explores my personal Instagram data export using R,
+with a focus on data engineering, behavioral analysis and the
+potential application of machine learning to social interaction
+patterns.
+
+## Research Questions
+
+- How concentrated are my interactions across different accounts?
+- How have my interaction patterns evolved over time?
+- How reciprocal are my direct message conversations?
+- Can distinct interaction patterns be identified across accounts?
+
+## Data Privacy
+
+This analysis uses my personal Instagram data export.
+The messaging analysis focuses on interaction metadata, including
+timestamps, participant counts and communication frequency.
+
+Private message content and identifiable account information
+are excluded from the reported findings.
+
+# Data Sources and Preparation
+
+## Libraries
+
+```{r}
+#| label: setup
+
+library(jsonlite)
+library(tidyverse)
+library(lubridate)
+# The export stays in its original project folder.
+theme_set(theme_minimal(base_size = 12) +
+  theme(panel.grid.minor = element_blank(), legend.position = "bottom",
+        plot.title = element_text(face = "bold"), plot.title.position = "plot"))
+pct <- function(x) scales::percent(x, accuracy = 0.1)
+tab <- function(x) knitr::kable(x, format.args = list(big.mark = ","))
+```
+
+## Data Inventory
+
+I began by examining the directory structure of the Instagram
+export to identify datasets relevant to social relationship
+analysis.
+
+```{r}
+#| label: data-inventory
+#| output: false
+
+list.dirs("data", recursive = FALSE)
+
+list.files("data/connections")
+
+list.files("data/your_instagram_activity")
+
+list.files("data/logged_information")
+```
+
+The following categories were identified as potentially
+relevant to the research questions.
+
+| Data source | Potential analytical purpose |
+|---|---|
+| Story likes | Observed engagement patterns |
+| Story viewing records | Viewing behavior |
+| Post likes | Content engagement |
+| Direct messages | Reciprocal communication |
+| Followers and following | Social connections |
+
+# Investigating Story Viewing History
+
+## Initial Hypothesis
+
+I hypothesized that combining Story viewing history with Story
+likes would allow me to calculate account-level engagement rates
+and distinguish passive viewing from active engagement.
+
+## Importing the Data
+
+```{r}
+#| label: import-story-data
+
+# Import Story viewing records
+views <- fromJSON(
+  "data/your_instagram_activity/story_interactions/stories_viewed.json"
+)
+
+# Import Story likes
+likes <- fromJSON(
+  "data/your_instagram_activity/story_interactions/story_likes.json"
+)
+```
+
+## Inspecting Nested JSON Structure
+
+Instagram exports contain nested JSON structures.
+I first examined the structure of each dataset to identify
+relevant fields and determine how to extract them.
+
+```{r}
+#| label: inspect-story-structure
+#| output: false
+
+# Inspect the viewing dataset
+class(views)
+names(views)
+dim(views)
+
+names(views$label_values[[1]])
+views$label_values[[1]]$label
+views$label_values[[2]]$label
+
+# Inspect the Story likes dataset
+class(likes)
+names(likes)
+dim(likes)
+
+names(likes$label_values[[1]])
+likes$label_values[[1]]$label
+likes$label_values[[2]]$label
+```
+
+Both datasets contain nested data frames within the
+`label_values` column. The number of nested rows varies
+across observations.
+
+I identified the URL field as a potential source of
+information for matching individual content items.
+
+## Comparing Temporal Coverage
+
+Before combining the datasets, I investigated whether they
+covered comparable observation periods.
+
+All timestamps in this comparison are expressed in UTC.
+
+```{r}
+#| label: temporal-coverage
+#| output: false
+
+# Compare observation periods
+range(as_datetime(likes$timestamp, tz = "UTC"))
+
+range(as_datetime(views$timestamp, tz = "UTC"))
+```
+
+The Story likes dataset covers approximately 30 months,
+while the viewing dataset covers approximately one month.
+
+I therefore restricted the likes dataset to the observation
+period of the viewing dataset.
+
+```{r}
+#| label: filter-overlapping-period
+#| output: false
+
+likes_filtered <- likes |>
+  filter(
+    between(
+      timestamp,
+      min(views$timestamp),
+      max(views$timestamp)
+    )
+  )
+
+nrow(likes_filtered)
+```
+
+Only 12 Story likes remained within the observation period
+of the viewing dataset.
+
+## Investigating Identifier Overlap
+
+Both datasets contain a variable named `fbid`.
+I investigated whether this variable could serve as a
+common identifier for matching records.
+
+```{r}
+#| label: validate-identifiers
+#| output: false
+
+# Check identifier uniqueness
+n_distinct(likes$fbid)
+
+n_distinct(likes_filtered$fbid)
+
+n_distinct(views$fbid)
+
+# Count identifiers shared by both datasets
+length(
+  intersect(
+    likes_filtered$fbid,
+    views$fbid
+  )
+)
+```
+
+No matching identifiers were found.
+
+Since the underlying meaning of `fbid` could not be
+established from the available fields, I investigated
+content URLs as an alternative matching variable.
+
+## Extracting URLs from Nested Data
+
+```{r}
+#| label: extract-story-urls
+#| output: false
+
+# Extract Story like URLs within the overlapping period
+likes_clean <- likes_filtered |>
+  unnest(label_values) |>
+  filter(label == "URL") |>
+  select(timestamp, fbid, value) |>
+  rename(url = value)
+
+# Extract viewing URLs
+views_clean <- views |>
+  unnest(label_values) |>
+  filter(label == "URL") |>
+  select(timestamp, fbid, value) |>
+  rename(url = value)
+
+# Validate dimensions after cleaning
+dim(likes_clean)
+
+dim(views_clean)
+```
+
+## Validating Content Types
+
+To determine whether the two datasets referred to comparable
+content, I classified each URL according to its structure.
+
+```{r}
+#| label: classify-content-types
+
+# Classify URLs in the viewing dataset
+views_clean |>
+  mutate(
+    content_type = case_when(
+      str_detect(url, "/reel/") ~ "Reel",
+      str_detect(url, "/stories/") ~ "Story",
+      str_detect(url, "/p/") ~ "Post",
+      TRUE ~ "Other"
+    )
+  ) |>
+  count(content_type)
+
+# Classify URLs in the likes dataset
+likes_clean |>
+  mutate(
+    content_type = case_when(
+      str_detect(url, "/reel/") ~ "Reel",
+      str_detect(url, "/stories/") ~ "Story",
+      str_detect(url, "/p/") ~ "Post",
+      TRUE ~ "Other"
+    )
+  ) |>
+  count(content_type)
+```
+
+## Investigating Timestamp Matching
+
+I also explored whether records could be matched using
+their exact timestamps.
+
+```{r}
+#| label: timestamp-matching
+#| output: false
+
+time_match <- likes_clean |>
+  inner_join(
+    views_clean,
+    by = "timestamp"
+  )
+
+nrow(time_match)
+```
+
+No exact timestamp matches were found.
+
+Even if timestamps had matched, temporal proximity alone
+would have been insufficient to establish that the records
+referred to the same content.
+
+## Findings and Analytical Limitations
+
+Several limitations emerged during data validation.
+
+| Metric | Story likes | Viewing records |
+|---|---:|---:|
+| Total observations | 1,155 | 49 |
+| Earliest observation | April 2024 | September 2026 |
+| Latest observation | October 2026 | October 2026 |
+| Approximate coverage | 30 months | 1 month |
+| Observations within common period | 12 | 49 |
+
+Although the viewing file was named `stories_viewed.json`,
+all 49 extracted URLs pointed to Instagram Reels.
+
+The available records therefore did not establish a reliable
+denominator for calculating Story engagement rates.
+
+I excluded these viewing records from subsequent Story
+engagement analysis and retained the complete Story likes
+dataset as a measure of observed interaction.
+
+# Preparing Story Likes for Analysis
+
+## Extracting the Complete Dataset
+
+Since the viewing dataset was excluded, restricting Story
+likes to the overlapping observation period was no longer
+necessary.
+
+```{r}
+#| label: prepare-story-likes
+
+story_likes <- likes |>
+  unnest(label_values) |>
+  filter(label == "URL") |>
+  select(timestamp, fbid, value) |>
+  rename(url = value)
+```
+
+## Data Validation
+
+I checked whether the cleaning process preserved the original
+number of observations and whether any URLs were missing.
+
+```{r}
+#| label: validate-story-likes
+
+story_likes |>
+  summarise(
+    total_records = n(),
+    unique_ids = n_distinct(fbid),
+    missing_urls = sum(is.na(url))
+  )
+```
+
+# Direct Message Analysis
+
+## Research Objective
+
+Direct messages provide an opportunity to investigate
+two-way communication patterns and the distribution of
+social interactions across conversations.
+
+The initial objective is to understand the structure,
+volume and concentration of messaging activity.
+
+## Data Inventory
+
+Instagram stores direct message histories in separate
+conversation folders. A single conversation may contain
+multiple JSON files.
+
+```{r}
+#| label: message-inventory
+#| output: false
+
+# Define the inbox directory
+inbox <- "data/your_instagram_activity/messages/inbox"
+
+# Identify conversation folders
+conversations <- list.dirs(
+  inbox,
+  recursive = FALSE
+)
+
+# Count conversation folders
+length(conversations)
+
+# Identify all message JSON files
+message_files <- list.files(
+  inbox,
+  pattern = "^message_[0-9]+\\.json$",
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+# Count message files
+length(message_files)
+```
+
+The inbox contained 188 conversation folders and 191
+message JSON files.
+
+The difference between these two counts suggested that
+some conversations were distributed across multiple files.
+
+## Inspecting Message File Structure
+
+Before processing all message files, I inspected the
+structure of an individual conversation.
+
+```{r}
+#| label: inspect-message-structure
+#| output: false
+
+sample_chat <- fromJSON(message_files[1])
+
+# Inspect available fields
+names(sample_chat)
+
+names(sample_chat$participants)
+
+names(sample_chat$messages)
+
+# Inspect dimensions
+dim(sample_chat$participants)
+
+dim(sample_chat$messages)
+```
+
+The sample conversation contained several potentially
+useful variables.
+
+| Variable | Analytical purpose |
+|---|---|
+| sender_name | Communication direction |
+| timestamp_ms | Timing of interactions |
+| participants | Conversation classification |
+| reactions | Reaction behavior |
+| share | Content-sharing behavior |
+
+Message timestamps are recorded in milliseconds, while
+Story like timestamps are recorded in seconds.
+This difference must be addressed before combining
+temporal information across datasets.
+
+## Counting Message Records
+
+I used the `map_int()` function from the `purrr` package
+to iterate through the message files and extract the
+number of message records in each file.
+
+```{r}
+#| label: count-messages
+
+message_counts <- map_int(
+  message_files,
+  ~ nrow(fromJSON(.x)$messages)
+)
+
+# Examine the distribution of message counts
+summary(message_counts)
+
+# Calculate total message records
+sum(message_counts)
+```
+
+The dataset contained 48,441 message records across
+191 JSON files.
+
+The median number of messages per file was 8, while
+the mean was approximately 253.6. This substantial
+difference suggested a strongly right-skewed distribution.
+
+The largest file contained exactly 10,000 records,
+prompting further investigation into how Instagram
+organizes longer conversations.
+
+## Investigating Participant Counts
+
+```{r}
+#| label: count-participants
+#| output: false
+
+participant_counts <- map_int(
+  message_files,
+  ~ nrow(fromJSON(.x)$participants)
+)
+
+# Examine participant distribution
+summary(participant_counts)
+
+table(participant_counts)
+```
+
+Of the 191 message files, 180 contained two participants.
+
+## Constructing a File-Level Inventory
+
+I combined file paths, message counts and participant
+counts into a single data frame.
+
+Each row in this dataset represents one JSON file.
+
+```{r}
+#| label: construct-chat-inventory
+#| output: false
+
+chat_inventory <- tibble(
+  file_path = message_files,
+  n_messages = message_counts,
+  n_participants = participant_counts
+)
+
+# Validate the inventory dimensions
+dim(chat_inventory)
+```
+
+## Individual and Group Conversations
+
+I classified files containing two participants as
+individual conversations and files containing more
+than two participants as group conversations.
+
+```{r}
+#| label: classify-conversations
+
+chat_inventory <- chat_inventory |>
+  mutate(
+    chat_type = if_else(
+      n_participants == 2,
+      "Individual",
+      "Group"
+    )
+  )
+```
+
+I then compared the distribution of message records
+across conversation types.
+
+```{r}
+#| label: compare-conversation-types
+
+chat_type_summary <- chat_inventory |>
+  group_by(chat_type) |>
+  summarise(
+    total_files = n(),
+    total_messages = sum(n_messages),
+    .groups = "drop"
+  ) |>
+  mutate(
+    percentage = total_messages /
+      sum(total_messages) * 100
+  )
+
+chat_type_summary
+```
+
+Individual conversations accounted for approximately
+96.78% of all message records.
+
+I plan to prioritize individual conversations when
+analyzing communication reciprocity because messages
+within group conversations cannot always be attributed
+to a specific pair of participants.
+
+## Investigating Split Conversations
+
+To identify files belonging to the same conversation,
+I extracted the parent folder name from each file path.
+
+```{r}
+#| label: identify-split-conversations
+
+chat_inventory <- chat_inventory |>
+  mutate(
+    conversation_id = basename(dirname(file_path))
+  )
+
+# Examine the number of files per conversation
+chat_inventory |>
+  count(conversation_id, name = "n_files") |>
+  count(n_files, name = "n_conversations")
+```
+
+The results revealed that 187 conversations contained
+one JSON file each, while one conversation was
+distributed across four files.
+
+This demonstrated the importance of distinguishing
+between files and conversations as units of analysis.
+
+## Conversation Aggregation
+
+I aggregated the file-level inventory to create a
+conversation-level dataset.
+
+Each row now represents one conversation.
+
+```{r}
+#| label: aggregate-conversations
+
+conversation_summary <- chat_inventory |>
+  group_by(conversation_id) |>
+  summarise(
+    total_messages = sum(n_messages),
+    total_files = n(),
+    participant_variants = n_distinct(n_participants),
+    n_participants = first(n_participants),
+    chat_type = first(chat_type),
+    .groups = "drop"
+  )
+```
+
+## Data Validation
+
+I conducted three checks to verify that the aggregation
+preserved the original information.
+
+```{r}
+#| label: validate-conversation-summary
+#| output: false
+
+# Check the number of unique conversations
+nrow(conversation_summary)
+
+# Check whether the total message count is preserved
+sum(conversation_summary$total_messages)
+
+# Check participant count consistency
+table(conversation_summary$participant_variants)
+```
+
+The aggregation produced 188 conversations and preserved
+all 48,441 message records.
+
+Participant counts were consistent across the files
+belonging to each conversation.
+
+As an additional validation step, I implemented automated
+checks to ensure that future executions preserve these
+conditions.
+
+```{r}
+#| label: automated-validation
+
+stopifnot(
+  nrow(conversation_summary) == length(conversations),
+  sum(conversation_summary$total_messages) ==
+    sum(message_counts),
+  all(conversation_summary$participant_variants == 1)
+)
+```
+
+## Communication Concentration
+
+After consolidating the conversation files, I investigated
+the proportion of total messaging activity represented by
+the conversation distributed across four files.
+
+```{r}
+#| label: communication-concentration
+#| output: false
+
+conversation_summary |>
+  mutate(
+    percentage = total_messages /
+      sum(total_messages) * 100
+  ) |>
+  filter(total_files > 1) |>
+  select(-conversation_id)
+```
+
+A single conversation accounted for 30,513 of the
+48,441 message records, representing approximately
+63% of all messaging activity in the export.
+
+This conversation contained more message records than
+the remaining 187 conversations combined.
+
+This finding suggests that aggregate communication
+statistics may be heavily influenced by one conversation.
+Further analysis will investigate how communication
+volume is distributed across the remaining conversations.
+
+# What I plan to investigate next
+
+**How much does one conversation change the picture?** I’ll rank conversations by message count and plot the cumulative share of messages. I’ll count how many conversations make up 80% of the total, then repeat the calculation without the largest thread. That comparison will tell me whether the remaining activity is spread across my inbox or concentrated in a few conversations.
+
+**Who starts an exchange, and who keeps it going?** For one-to-one conversations, I’ll compare my share of messages with how often I restart a conversation after eight hours of silence. I’ll check whether a shorter or longer cutoff changes the pattern and look at how response times vary by month.
+
+**Do the same accounts appear across different kinds of interaction?** I’ll compare repeat Story and post likes over a shared time window, adjusting timestamps to local time where possible. I’ll keep messaging separate unless I can verify that a thread and an account belong together. If enough accounts have comparable records, I’d like to explore clustering by frequency and reciprocity. Those groups would describe activity patterns, with no assumptions about how close I am to anyone.

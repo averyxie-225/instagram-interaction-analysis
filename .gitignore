@@ -1,0 +1,9 @@
+data/
+data-staff/
+*.json
+*.zip
+.Rhistory
+.RData
+.Rproj.user/
+.quarto/
+*_files/
